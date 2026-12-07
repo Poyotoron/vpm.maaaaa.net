@@ -2,6 +2,14 @@ name: Build Repo Listing
 
 on:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: Deploy only when the listing has changed
+        type: boolean
+        required: false
+        default: false
+  schedule:
+    - cron: '17 * * * *'
   push:
     branches: main
     paths:
@@ -15,11 +23,6 @@ permissions:
   pages: write
   id-token: write
   
-# Allow one concurrent deployment
-concurrency:
-  group: "pages"
-  cancel-in-progress: true
-  
 env:
   listPublishDirectory: Website
   pathToCi: ci
@@ -28,10 +31,10 @@ jobs:
   
   build-listing:
     name: build-listing
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
     steps:
       
       - uses: actions/checkout@v4 # check out this repo
@@ -68,14 +71,149 @@ jobs:
           mv "$temp_file" Website/index.json
           jq -e --argjson ids "$RENAMED_PACKAGE_IDS" '.packages | [$ids[] as $id | has($id)] | any | not' Website/index.json
 
+      - name: Decide whether to deploy
+        id: decide
+        shell: bash
+        env:
+          CHECK_MODE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.check_only == true) }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$CHECK_MODE" != 'true' ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+            printf 'Mode: deploy (%s)\n\nResult: deploy (unconditional mode).\n' "$GITHUB_EVENT_NAME" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          printf 'Mode: check (%s)\n\n' "$GITHUB_EVENT_NAME" >> "$GITHUB_STEP_SUMMARY"
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+
+          if ! base_url="$(jq -er '.url | select(type == "string" and endswith("index.json")) | sub("index\\.json$"; "")' source.json)"; then
+            printf '::error::Invalid .url in source.json; expected a URL ending in index.json.\n'
+            exit 1
+          fi
+          version_keys='(.packages // {}) | to_entries[] | .key as $id | (.value.versions // {}) | keys[] | "\($id)@\(.)"'
+          schema='(.packages | type) == "object" and ([.packages[] | (.versions | type == "object")] | all)'
+
+          jq -e "$schema" Website/index.json > /dev/null
+          jq -S . Website/index.json > "$temp_dir/built-index.json"
+          jq -r "$version_keys" Website/index.json | LC_ALL=C sort -u > "$temp_dir/built-keys"
+
+          changed_files=()
+          unavailable_files=()
+          live_index_valid=false
+
+          compare_files() {
+            if cmp -s "$1" "$2"; then
+              return 0
+            else
+              cmp_status=$?
+              if [[ "$cmp_status" -eq 1 ]]; then
+                changed_files+=("$3")
+              else
+                printf '::error::Could not compare %s (cmp exit status %s).\n' "$3" "$cmp_status"
+                return "$cmp_status"
+              fi
+            fi
+          }
+
+          write_details() {
+            if (( ${#changed_files[@]} )); then
+              printf 'Differing files: %s\n\n' "${changed_files[*]}" >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf 'Differing files: none\n\n' >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if (( ${#unavailable_files[@]} )); then
+              printf 'Unavailable files: %s\n\n' "${unavailable_files[*]}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if [[ "$live_index_valid" == true ]]; then
+              printf 'Added versions:\n' >> "$GITHUB_STEP_SUMMARY"
+              if [[ -s "$temp_dir/added-keys" ]]; then
+                while IFS= read -r key; do
+                  printf -- '- `%s`\n' "$key" >> "$GITHUB_STEP_SUMMARY"
+                done < "$temp_dir/added-keys"
+              else
+                printf 'None.\n' >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              printf 'Added versions: unavailable (published index.json could not be read).\n' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+
+          for file in index.json index.html app.js; do
+            if ! curl -fsSL --retry 3 --retry-all-errors --max-time 30 -H 'Cache-Control: no-cache' -o "$temp_dir/live-$file" "${base_url}${file}?nocache=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
+              printf '::warning::Could not fetch published %s; deploying the built listing.\n' "$file"
+              unavailable_files+=("$file")
+              continue
+            fi
+
+            if [[ "$file" == index.json ]]; then
+              if ! jq -S . "$temp_dir/live-$file" > "$temp_dir/live-index.sorted.json" || ! jq -e "$schema" "$temp_dir/live-$file" > /dev/null || ! jq -r "$version_keys" "$temp_dir/live-$file" | LC_ALL=C sort -u > "$temp_dir/live-keys"; then
+                printf '::warning::Could not parse published %s; deploying the built listing.\n' "$file"
+                unavailable_files+=("$file")
+                continue
+              fi
+              live_index_valid=true
+              compare_files "$temp_dir/built-index.json" "$temp_dir/live-index.sorted.json" "$file"
+            else
+              compare_files "Website/$file" "$temp_dir/live-$file" "$file"
+            fi
+          done
+
+          if [[ "$live_index_valid" == true ]]; then
+            LC_ALL=C comm -23 "$temp_dir/live-keys" "$temp_dir/built-keys" > "$temp_dir/missing-keys"
+            LC_ALL=C comm -13 "$temp_dir/live-keys" "$temp_dir/built-keys" > "$temp_dir/added-keys"
+            if [[ -s "$temp_dir/missing-keys" ]]; then
+              missing_list="$(paste -sd ',' "$temp_dir/missing-keys")"
+              printf '::error::Published versions missing from the built index.json: %s. To apply intentional removals, run workflow_dispatch with check_only: false.\n' "$missing_list"
+              printf 'Result: blocked because published versions are missing from the built index.json. To apply intentional removals, run workflow_dispatch with check_only: false.\n\nMissing versions:\n' >> "$GITHUB_STEP_SUMMARY"
+              while IFS= read -r key; do
+                printf -- '- `%s`\n' "$key" >> "$GITHUB_STEP_SUMMARY"
+              done < "$temp_dir/missing-keys"
+              printf '\n' >> "$GITHUB_STEP_SUMMARY"
+              write_details
+              exit 1
+            fi
+          fi
+
+          if (( ${#unavailable_files[@]} )); then
+            deploy=true
+            reason='a published file could not be fetched or parsed'
+          elif (( ${#changed_files[@]} )); then
+            deploy=true
+            reason='the built listing differs from the published site'
+          else
+            deploy=false
+            reason='the built listing matches the published site'
+          fi
+
+          printf 'deploy=%s\n' "$deploy" >> "$GITHUB_OUTPUT"
+          printf 'Result: deploy=%s (%s).\n\n' "$deploy" "$reason" >> "$GITHUB_STEP_SUMMARY"
+          write_details
+
       - name: Setup Pages
+        if: steps.decide.outputs.deploy == 'true'
         uses: actions/configure-pages@v5
         
       - name: Upload artifact
+        if: steps.decide.outputs.deploy == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ${{env.listPublishDirectory}}
-          
+
+  deploy:
+    needs: build-listing
+    if: needs.build-listing.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

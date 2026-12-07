@@ -1,3 +1,11 @@
-﻿.idea
+.idea
 .vscode
 .claude/
+.agents/
+.codex/
+.gemini/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+.mcp.json
