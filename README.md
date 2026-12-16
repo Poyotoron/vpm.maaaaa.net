@@ -48,3 +48,30 @@ vrc-get install <package-id>
 | [Poyo's Editor Toolbox](https://github.com/Poyotoron/Editor-Toolbox) | `net.maaaaa.editor-toolbox` | Unity エディタの使い勝手を整える小さな機能の詰め合わせです。機能ごとに ON / OFF できます。 |
 
 > パッケージを追加したら、この表を更新してください。
+
+## ツール
+
+公開ページでは、ブラウザ内だけで動作する 2 つのツールを利用できます。
+
+### [UnityPackage → ZIP 変換](https://vpm.maaaaa.net/tools/unitypackage/)
+
+`.unitypackage` ファイルをブラウザ内で展開し、Unity のフォルダ構造を復元した ZIP としてダウンロードできます。ファイルは外部へ送信されません。
+
+- `.meta` ファイルを同梱するかはチェックボックスで切り替えられます（既定は同梱する）
+- `..` を含むパスや絶対パス、重複などは ZIP に含めず、理由付きで一覧に表示します
+
+### [VPM リポジトリ閲覧](https://vpm.maaaaa.net/tools/vpm/)
+
+VPM リポジトリの URL（`vcc://vpm/addRepo?url=...` 形式にも対応）から収録パッケージを検索・閲覧し、任意のバージョンをダウンロードできます。
+
+- 「このサイトのリポジトリ」ボタンから、このリポジトリの一覧をすぐ読み込めます
+- `?url=` を付けた URL で開くと、指定したリポジトリを自動で読み込みます
+- リポジトリ側がブラウザからの読み込みを許可していない場合は、一覧 JSON の貼り付けや `.json` ファイルの読み込みで同じ操作ができます
+
+## テスト
+
+ツール部分の自動テストは Node.js 22.2 以上で実行できます（外部パッケージは不要です）。
+
+```sh
+npm test
+```

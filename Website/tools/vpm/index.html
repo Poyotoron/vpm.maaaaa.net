@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>VPM リポジトリ閲覧</title>
+  <link rel="icon" type="image/png" href="https://www.maaaaa.net/favicon.png">
+  <link rel="stylesheet" href="../common.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body class="wide">
+  <nav class="site">
+    <a href="../../">トップページ</a>
+    <a href="../unitypackage/">UnityPackage → ZIP 変換</a>
+  </nav>
+
+  <h1>VPM リポジトリ閲覧</h1>
+  <p class="muted">VPM リポジトリの URL を入力すると、収録されているパッケージを検索・閲覧し、任意のバージョンをダウンロードできます。</p>
+
+  <noscript><p class="notice error">このツールを使うには JavaScript を有効にしてください。</p></noscript>
+
+  <div class="row">
+    <input id="repoUrl" type="url" placeholder="https://example.com/index.json または vcc://vpm/addRepo?url=..." aria-label="リポジトリの URL" spellcheck="false" autocomplete="url">
+    <button id="load" class="btn" type="button">読み込む</button>
+    <button id="loadSelf" class="btn secondary" type="button">このサイトのリポジトリ</button>
+  </div>
+  <p id="resolved" class="muted small break" hidden></p>
+
+  <div id="message" role="status"></div>
+
+  <details id="fallback">
+    <summary>URL から読み込めない場合（JSON の貼り付け・ファイルの読み込み）</summary>
+    <p class="small">リポジトリ側のサーバーがほかのサイトからの読み込みを許可していない場合、ブラウザから直接取得できません。次のどちらかの方法で一覧 JSON を読み込めます。</p>
+    <p id="openRawRow" class="small" hidden>
+      <a id="openRaw" target="_blank" rel="noopener noreferrer">一覧 JSON を別タブで開く</a>
+      <span class="muted">（表示された内容をすべてコピーして、下に貼り付けてください）</span>
+    </p>
+    <textarea id="jsonText" aria-label="一覧 JSON" spellcheck="false" placeholder="ここに一覧 JSON を貼り付けます"></textarea>
+    <div class="row">
+      <button id="loadText" class="btn" type="button">貼り付けた JSON を読み込む</button>
+      <label>または .json ファイルを選択: <input id="jsonFile" type="file" accept=".json,application/json"></label>
+    </div>
+  </details>
+
+  <section id="listing" hidden>
+    <h2 id="listingName" class="break"></h2>
+    <p id="listingMeta" class="muted small break"></p>
+    <div class="row">
+      <input id="search" type="search" placeholder="ID・名前・説明で検索" aria-label="パッケージを検索">
+      <label><input id="showPrerelease" type="checkbox"> プレリリースを表示</label>
+    </div>
+    <p id="count" class="muted small"></p>
+    <div id="packages"></div>
+  </section>
+</body>
+</html>

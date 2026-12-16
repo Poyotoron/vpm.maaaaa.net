@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>UnityPackage → ZIP 変換</title>
+  <link rel="icon" type="image/png" href="https://www.maaaaa.net/favicon.png">
+  <link rel="stylesheet" href="../common.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <nav class="site">
+    <a href="../../">トップページ</a>
+    <a href="../vpm/">VPM リポジトリ閲覧</a>
+  </nav>
+
+  <h1>UnityPackage → ZIP 変換</h1>
+  <p class="muted">.unitypackage を展開して Unity のフォルダ構造を復元し、ZIP としてダウンロードします。</p>
+  <p class="notice info">ファイルはブラウザ内だけで処理され、外部へ送信されません。</p>
+
+  <noscript><p class="notice error">このツールを使うには JavaScript を有効にしてください。</p></noscript>
+
+  <p id="unsupported" class="notice error" hidden></p>
+
+  <div id="dropzone" class="dropzone">
+    <p>.unitypackage ファイルをここにドロップするか、ファイルを選択してください。</p>
+    <input id="file" type="file" accept=".unitypackage">
+  </div>
+
+  <div id="progressArea" hidden>
+    <progress id="progress" max="1" value="0"></progress>
+    <p id="progressText" class="muted small"></p>
+  </div>
+
+  <div id="message" role="status"></div>
+
+  <section id="result" hidden>
+    <h2>内容</h2>
+    <p id="sourceName" class="muted break"></p>
+    <div class="stats" id="stats"></div>
+
+    <div class="row">
+      <label><input id="includeMeta" type="checkbox" checked> .meta ファイルを含める</label>
+      <button id="download" class="btn" type="button" disabled>ZIP をダウンロード</button>
+    </div>
+
+    <section id="skippedSection" hidden>
+      <h3>スキップした項目</h3>
+      <ul id="skipped" class="issues"></ul>
+    </section>
+
+    <section id="warningsSection" hidden>
+      <h3>警告</h3>
+      <ul id="warnings" class="issues"></ul>
+    </section>
+
+    <h3>ファイル一覧</h3>
+    <ul id="tree" class="tree"></ul>
+  </section>
+</body>
+</html>

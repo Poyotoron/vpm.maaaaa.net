@@ -141,15 +141,24 @@ jobs:
             fi
           }
 
-          for file in index.json index.html app.js; do
-            if ! curl -fsSL --retry 3 --retry-all-errors --max-time 30 -H 'Cache-Control: no-cache' -o "$temp_dir/live-$file" "${base_url}${file}?nocache=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
+          # index.json は別処理。CNAME は公開先から安定して取得できないため比較しない
+          # 一覧の作成に失敗したら止めるため、プロセス置換を使わずにファイルへ書き出してから読む
+          (cd Website && find . -type f ! -path ./index.json ! -path ./CNAME -printf '%P\0') | LC_ALL=C sort -z > "$temp_dir/site-files"
+          mapfile -d '' -t site_files < "$temp_dir/site-files"
+          for file in index.json "${site_files[@]}"; do
+            # コマンド置換は末尾の改行を落とすため、親フォルダはパラメータ展開で求める
+            dest="$temp_dir/live/$file"
+            mkdir -p "${dest%/*}"
+            # パスの各部分を URL エンコードする
+            url_path="$(jq -rn --arg p "$file" '$p | split("/") | map(@uri) | join("/")')"
+            if ! curl -fsSL --retry 3 --retry-all-errors --max-time 30 -H 'Cache-Control: no-cache' -o "$dest" "${base_url}${url_path}?nocache=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
               printf '::warning::Could not fetch published %s; deploying the built listing.\n' "$file"
               unavailable_files+=("$file")
               continue
             fi
 
             if [[ "$file" == index.json ]]; then
-              if ! jq -S . "$temp_dir/live-$file" > "$temp_dir/live-index.sorted.json" || ! jq -e "$schema" "$temp_dir/live-$file" > /dev/null || ! jq -r "$version_keys" "$temp_dir/live-$file" | LC_ALL=C sort -u > "$temp_dir/live-keys"; then
+              if ! jq -S . "$dest" > "$temp_dir/live-index.sorted.json" || ! jq -e "$schema" "$dest" > /dev/null || ! jq -r "$version_keys" "$dest" | LC_ALL=C sort -u > "$temp_dir/live-keys"; then
                 printf '::warning::Could not parse published %s; deploying the built listing.\n' "$file"
                 unavailable_files+=("$file")
                 continue
@@ -157,7 +166,7 @@ jobs:
               live_index_valid=true
               compare_files "$temp_dir/built-index.json" "$temp_dir/live-index.sorted.json" "$file"
             else
-              compare_files "Website/$file" "$temp_dir/live-$file" "$file"
+              compare_files "Website/$file" "$dest" "$file"
             fi
           done
 
