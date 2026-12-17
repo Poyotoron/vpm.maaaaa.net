@@ -4,7 +4,8 @@ import {
   safeHttpUrl,
   validateListing,
   filterPackages,
-  visibleVersions,
+  splitVersions,
+  groupPastVersions,
   VpmError,
 } from "../lib/vpm.js";
 
@@ -25,7 +26,8 @@ const search = $("search");
 const showPrerelease = $("showPrerelease");
 const packagesBox = $("packages");
 
-const state = { listing: null, base: null, opened: new Set(), job: 0, controller: null };
+// opened は開いているパッケージの ID、openedGroups は開いているバージョングループのキー
+const state = { listing: null, base: null, opened: new Set(), openedGroups: new Set(), job: 0, controller: null };
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -208,6 +210,7 @@ function showListing(listing, base) {
   state.listing = listing;
   state.base = base;
   state.opened.clear();
+  state.openedGroups.clear();
 
   const notes = [];
   if (listing.skippedPackages > 0) notes.push(`形式が正しくないパッケージ ${listing.skippedPackages} 件`);
@@ -258,7 +261,10 @@ function renderPackage(pkg) {
     body.textContent = "";
     body.append(renderVersions(pkg));
   };
+  const listing = state.listing;
   details.addEventListener("toggle", () => {
+    // toggle は非同期に届くため、描画し直して外れた要素や、前の一覧の要素からのものは無視する
+    if (!details.isConnected || state.listing !== listing) return;
     if (details.open) {
       state.opened.add(pkg.id);
       fill();
@@ -270,12 +276,58 @@ function renderPackage(pkg) {
   return details;
 }
 
+// 最新版を直接表示し、それより古いバージョンはメジャー・マイナー単位で折りたたむ
 function renderVersions(pkg) {
+  const box = el("div", "versions-box");
+  const { top, past } = splitVersions(pkg, showPrerelease.checked);
+
   const ul = el("ul", "versions");
-  const versions = visibleVersions(pkg, showPrerelease.checked);
   if (!pkg.hasStable && !showPrerelease.checked) {
     ul.append(el("li", "muted small", "このパッケージには安定版がないため、プレリリースを表示しています。"));
   }
+  for (const v of top) ul.append(renderVersion(v));
+  box.append(ul);
+
+  if (past.length === 0) return box;
+  const pastGroup = renderGroup(pkg, "past", "vgroup past", `過去のバージョン（${past.length} 件）`);
+  const { majors, others } = groupPastVersions(past);
+  for (const major of majors) {
+    const majorGroup = renderGroup(pkg, `major:${major.label}`, "vgroup", `${major.label}（${major.count} 件）`);
+    for (const minor of major.minors) {
+      const minorGroup = renderGroup(pkg, `minor:${minor.label}`, "vgroup", `${minor.label}（${minor.count} 件）`);
+      minorGroup.append(renderVersionList(minor.versions));
+      majorGroup.append(minorGroup);
+    }
+    pastGroup.append(majorGroup);
+  }
+  if (others.length > 0) {
+    const otherGroup = renderGroup(pkg, "other", "vgroup other", `その他（${others.length} 件）`);
+    otherGroup.append(renderVersionList(others));
+    pastGroup.append(otherGroup);
+  }
+  box.append(pastGroup);
+  return box;
+}
+
+// 折りたたみ式のバージョングループを作る。
+// 開閉状態は state.openedGroups に記録し、一覧を描画し直しても元の状態で開く
+function renderGroup(pkg, name, className, label) {
+  const key = `${pkg.id}\u0000${name}`;
+  const details = el("details", className);
+  details.append(el("summary", "", label));
+  const listing = state.listing;
+  details.addEventListener("toggle", () => {
+    // パッケージ側と同じく、外れた要素や前の一覧の要素からの toggle は無視する
+    if (!details.isConnected || state.listing !== listing) return;
+    if (details.open) state.openedGroups.add(key);
+    else state.openedGroups.delete(key);
+  });
+  if (state.openedGroups.has(key)) details.open = true;
+  return details;
+}
+
+function renderVersionList(versions) {
+  const ul = el("ul", "versions");
   for (const v of versions) ul.append(renderVersion(v));
   return ul;
 }

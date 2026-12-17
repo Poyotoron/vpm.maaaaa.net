@@ -137,6 +137,11 @@ export function isPrerelease(version) {
   return parsed !== null && parsed.prerelease.length > 0;
 }
 
+// バージョンの要素を新しい順に並べる比較関数。優先順位が同じものは文字列の昇順で並べる
+function byVersionDesc(a, b) {
+  return compareSemver(b.version, a.version) || (a.version < b.version ? -1 : a.version > b.version ? 1 : 0);
+}
+
 function authorName(value) {
   if (typeof value === "string") return value;
   if (isPlainObject(value)) return str(own(value, "name"));
@@ -192,7 +197,7 @@ export function validateListing(json) {
       skippedPackages++;
       continue;
     }
-    versions.sort((a, b) => compareSemver(b.version, a.version) || (a.version < b.version ? -1 : a.version > b.version ? 1 : 0));
+    versions.sort(byVersionDesc);
 
     // 最新版は安定版の最新、なければ SemVer として正しいものの最新（不正なバージョンは最後の手段）
     const latest = versions.find((v) => v.stable) ?? versions.find((v) => v.validSemver) ?? versions[0];
@@ -225,6 +230,80 @@ export function validateListing(json) {
 export function visibleVersions(pkg, showPrerelease) {
   if (showPrerelease || !pkg.hasStable) return pkg.versions;
   return pkg.versions.filter((v) => !v.prerelease);
+}
+
+// 表示するバージョンを、先頭に直接表示する top と折りたたむ past に分ける。どちらも新しい順。
+// top は最新の安定版で、それより新しいプレリリースを表示するときはその最新版も加える。
+// 安定版がないパッケージでは、表示するバージョンのうち先頭の 1 件を top にする
+export function splitVersions(pkg, showPrerelease) {
+  const visible = visibleVersions(pkg, showPrerelease);
+  if (visible.length === 0) return { top: [], past: [] };
+
+  let top;
+  if (!pkg.hasStable) {
+    top = [visible[0]];
+  } else {
+    const latestStable = pkg.latest;
+    const first = visible[0];
+    top =
+      showPrerelease && first.prerelease && compareSemver(first.version, latestStable.version) > 0
+        ? [first, latestStable]
+        : [latestStable];
+  }
+  const past = visible.filter((v) => !top.includes(v));
+  return { top, past };
+}
+
+// 過去のバージョンをメジャー・マイナー単位にまとめる。どちらも数値の降順で並べる。
+// SemVer として不正なバージョンは others に入れる
+export function groupPastVersions(versions) {
+  const majorMap = new Map();
+  const others = [];
+  for (const v of versions) {
+    const parsed = parseSemver(v.version);
+    if (parsed === null) {
+      others.push(v);
+      continue;
+    }
+    const [major, minor] = parsed.core;
+    // Map のキーは BigInt の値ではなく文字列でそろえる
+    const majorKey = String(major);
+    let majorGroup = majorMap.get(majorKey);
+    if (!majorGroup) {
+      majorGroup = { major, minorMap: new Map() };
+      majorMap.set(majorKey, majorGroup);
+    }
+    const minorKey = String(minor);
+    let minorGroup = majorGroup.minorMap.get(minorKey);
+    if (!minorGroup) {
+      minorGroup = { minor, versions: [] };
+      majorGroup.minorMap.set(minorKey, minorGroup);
+    }
+    minorGroup.versions.push(v);
+  }
+
+  // Number に変換すると大きな値で精度が落ちるため、BigInt のまま比較する
+  const desc = (a, b) => (a > b ? -1 : a < b ? 1 : 0);
+  const majors = [...majorMap.values()]
+    .sort((a, b) => desc(a.major, b.major))
+    .map(({ major, minorMap }) => {
+      const minors = [...minorMap.values()]
+        .sort((a, b) => desc(a.minor, b.minor))
+        .map(({ minor, versions: list }) => ({
+          minor,
+          label: `${major}.${minor}.x`,
+          count: list.length,
+          versions: list.slice().sort(byVersionDesc),
+        }));
+      return {
+        major,
+        label: `${major}.x.x`,
+        count: minors.reduce((sum, m) => sum + m.count, 0),
+        minors,
+      };
+    });
+  others.sort(byVersionDesc);
+  return { majors, others };
 }
 
 // パッケージ ID、表示名、説明を対象に、大文字・小文字を区別せず部分一致で絞り込む

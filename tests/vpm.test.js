@@ -8,6 +8,8 @@ import {
   isPrerelease,
   filterPackages,
   visibleVersions,
+  splitVersions,
+  groupPastVersions,
   VpmError,
 } from "../Website/tools/lib/vpm.js";
 
@@ -268,4 +270,149 @@ test("filterPackages: ID・表示名・説明で大文字小文字を区別せ�
   assert.deepEqual(filterPackages(packages, "searchable text").map((p) => p.id), ["com.example.pre"]);
   assert.deepEqual(filterPackages(packages, "proto").map((p) => p.id), ["__proto__"]);
   assert.deepEqual(filterPackages(packages, "nothing-matches"), []);
+});
+
+// バージョン文字列の一覧から、1 つのパッケージを持つリスティングを検証して返す
+function packageOf(...versions) {
+  const raw = {};
+  for (const version of versions) raw[version] = { displayName: version };
+  return validateListing({ packages: { "com.example.pkg": { versions: raw } } }).packageMap.get("com.example.pkg");
+}
+
+const names = (list) => list.map((v) => v.version);
+
+function assertSplit(pkg, showPrerelease, top, past) {
+  const result = splitVersions(pkg, showPrerelease);
+  assert.deepEqual(names(result.top), top);
+  assert.deepEqual(names(result.past), past);
+  // 重複も欠落もなく、表示対象をすべて含む
+  assert.equal(result.top.length + result.past.length, visibleVersions(pkg, showPrerelease).length);
+}
+
+test("splitVersions: 安定版より新しいプレリリースは最新安定版と並べて先頭に出す", () => {
+  const pkg = packageOf("1.9.0", "2.0.0-beta.1", "1.10.2-rc.1", "1.10.3", "2.0.0-beta.2", "1.10.2");
+  assertSplit(pkg, true, ["2.0.0-beta.2", "1.10.3"], ["2.0.0-beta.1", "1.10.2", "1.10.2-rc.1", "1.9.0"]);
+  // top の安定版は pkg.latest そのもの
+  assert.equal(splitVersions(pkg, true).top[1], pkg.latest);
+  // プレリリースを隠すと、最新安定版だけが先頭に出る
+  assertSplit(pkg, false, ["1.10.3"], ["1.10.2", "1.9.0"]);
+});
+
+test("splitVersions: 安定版より新しいプレリリースがなければ最新安定版だけを先頭に出す", () => {
+  const pkg = packageOf("1.10.3-rc.1", "1.10.3");
+  assertSplit(pkg, true, ["1.10.3"], ["1.10.3-rc.1"]);
+  assertSplit(pkg, false, ["1.10.3"], []);
+});
+
+test("splitVersions: 最新安定版と優先順位が同じバージョンはプレリリース扱いしない", () => {
+  const pkg = packageOf("1.0.0+b", "1.0.0");
+  assert.equal(pkg.latest.version, "1.0.0");
+  assertSplit(pkg, true, ["1.0.0"], ["1.0.0+b"]);
+  assertSplit(pkg, false, ["1.0.0"], ["1.0.0+b"]);
+});
+
+test("splitVersions: 安定版があるとき、不正なバージョンは past に入る", () => {
+  const pkg = packageOf("legacy", "1.0.0", "0.9.0", "2.0.0-rc.1");
+  assertSplit(pkg, false, ["1.0.0"], ["0.9.0", "legacy"]);
+  assertSplit(pkg, true, ["2.0.0-rc.1", "1.0.0"], ["0.9.0", "legacy"]);
+});
+
+test("splitVersions: 安定版がなければ最新のプレリリースを先頭に出す", () => {
+  const pkg = packageOf("0.1.0-alpha", "0.2.0-alpha", "0.2.0-alpha.2");
+  for (const show of [true, false]) {
+    assertSplit(pkg, show, ["0.2.0-alpha.2"], ["0.2.0-alpha", "0.1.0-alpha"]);
+  }
+});
+
+test("splitVersions: 不正なバージョンしかなければ並び順の先頭を出し、pkg.latest と一致する", () => {
+  const pkg = packageOf("legacy", "beta", "v2");
+  for (const show of [true, false]) {
+    // 不正なバージョン同士は文字列の降順で並ぶ
+    assertSplit(pkg, show, ["v2"], ["legacy", "beta"]);
+    assert.equal(splitVersions(pkg, show).top[0], pkg.latest);
+  }
+});
+
+test("splitVersions: 安定版がなくプレリリースと不正なバージョンが混在する場合", () => {
+  const pkg = packageOf("legacy", "1.0.0-beta", "0.9.0-alpha");
+  for (const show of [true, false]) {
+    assertSplit(pkg, show, ["1.0.0-beta"], ["0.9.0-alpha", "legacy"]);
+  }
+  assert.deepEqual(groupPastVersions(splitVersions(pkg, false).past).others.map((v) => v.version), ["legacy"]);
+});
+
+test("splitVersions: バージョンが 1 件だけなら past は空", () => {
+  for (const version of ["1.0.0", "1.0.0-beta", "legacy"]) {
+    const pkg = packageOf(version);
+    for (const show of [true, false]) assertSplit(pkg, show, [version], []);
+  }
+});
+
+test("splitVersions: 表示するバージョンがなければ両方とも空", () => {
+  const pkg = { versions: [], hasStable: false, latest: undefined };
+  assert.deepEqual(splitVersions(pkg, true), { top: [], past: [] });
+  assert.deepEqual(splitVersions(pkg, false), { top: [], past: [] });
+});
+
+test("groupPastVersions: メジャー・マイナーを数値の降順でまとめ、ラベルと件数を付ける", () => {
+  const pkg = packageOf("1.9.0", "2.0.0-beta.1", "1.10.2-rc.1", "1.10.2", "10.0.0", "9.1.0", "1.9.1");
+  const { majors, others } = groupPastVersions(pkg.versions);
+  assert.deepEqual(
+    majors.map((m) => [m.major, m.label, m.count]),
+    [
+      [10n, "10.x.x", 1],
+      [9n, "9.x.x", 1],
+      [2n, "2.x.x", 1],
+      [1n, "1.x.x", 4],
+    ],
+  );
+  const one = majors[3];
+  assert.deepEqual(
+    one.minors.map((m) => [m.minor, m.label, m.count, names(m.versions)]),
+    [
+      [10n, "1.10.x", 2, ["1.10.2", "1.10.2-rc.1"]],
+      [9n, "1.9.x", 2, ["1.9.1", "1.9.0"]],
+    ],
+  );
+  assert.deepEqual(names(majors[2].minors[0].versions), ["2.0.0-beta.1"]);
+  assert.equal(majors[2].minors[0].label, "2.0.x");
+  assert.deepEqual(others, []);
+});
+
+test("groupPastVersions: 不正なバージョンは others に新しい順で入る", () => {
+  const pkg = packageOf("legacy", "1.0.0", "aaa", "01.0.0", "zzz");
+  const { majors, others } = groupPastVersions(pkg.versions);
+  assert.deepEqual(majors.map((m) => m.label), ["1.x.x"]);
+  assert.deepEqual(names(others), ["zzz", "legacy", "aaa", "01.0.0"]);
+});
+
+test("groupPastVersions: 大きなメジャー番号も BigInt で正しく分類・ソートする", () => {
+  const pkg = packageOf("99999999999999999999.0.0", "99999999999999999998.5.0", "99999999999999999999.18446744073709551616.1");
+  const { majors } = groupPastVersions(pkg.versions);
+  assert.deepEqual(majors.map((m) => m.label), ["99999999999999999999.x.x", "99999999999999999998.x.x"]);
+  assert.equal(majors[0].major, 99999999999999999999n);
+  assert.equal(majors[0].count, 2);
+  assert.deepEqual(majors[0].minors.map((m) => m.label), [
+    "99999999999999999999.18446744073709551616.x",
+    "99999999999999999999.0.x",
+  ]);
+});
+
+test("groupPastVersions: 入力の順序に依存しない", () => {
+  const pkg = packageOf("1.9.0", "2.0.0-beta.1", "1.10.2-rc.1", "1.10.2", "legacy", "1.10.2+b", "zzz", "1.9.1");
+  const expected = groupPastVersions(pkg.versions);
+  assert.deepEqual(groupPastVersions([...pkg.versions].reverse()), expected);
+  const shuffled = [pkg.versions[3], pkg.versions[7], pkg.versions[0], pkg.versions[5], pkg.versions[1], pkg.versions[6], pkg.versions[2], pkg.versions[4]];
+  assert.deepEqual(groupPastVersions(shuffled), expected);
+  // 優先順位が同じものは文字列の昇順
+  assert.deepEqual(names(expected.majors[1].minors[0].versions), ["1.10.2", "1.10.2+b", "1.10.2-rc.1"]);
+  // 入力の配列は書き換えない
+  const input = [...pkg.versions].reverse();
+  const copy = input.slice();
+  groupPastVersions(input);
+  assert.deepEqual(input, copy);
+});
+
+test("groupPastVersions: 空の入力では空の結果を返す", () => {
+  assert.deepEqual(groupPastVersions([]), { majors: [], others: [] });
 });

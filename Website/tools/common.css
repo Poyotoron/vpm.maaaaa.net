@@ -50,4 +50,8 @@ details.pkg > summary { cursor: pointer; list-style-position: outside; }
 details.pkg .title { font-weight: 600; }
 ul.versions { list-style: none; padding-left: 0; margin: .5rem 0 0; }
 ul.versions > li { padding: .5rem 0 .5rem .75rem; border-left: 3px solid #8884; margin: .25rem 0; }
+details.vgroup { margin: .25rem 0 0; }
+details.vgroup > summary { cursor: pointer; padding: .25rem 0; }
+details.vgroup > details.vgroup { margin-left: 1rem; }
+details.vgroup > ul.versions { margin-left: 1rem; }
 .links a { margin-right: .75rem; white-space: nowrap; }
