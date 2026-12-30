@@ -56,6 +56,8 @@ jobs:
         run: ${{env.pathToCi}}/build.cmd BuildMultiPackageListing --root ${{env.pathToCi}} --list-publish-directory $GITHUB_WORKSPACE/${{env.listPublishDirectory}}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # package-list-action の net6.0 / net8.0 並列ビルドで net6.0 の runtimeconfig.json が残った場合も .NET 8 以降で実行する
+          DOTNET_ROLL_FORWARD: Major
  
       - name: Remove renamed package IDs from listing
         shell: bash
