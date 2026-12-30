@@ -7,11 +7,6 @@
     },
     "description": "Poyotoron's VPM repository for VRChat.",
     "githubRepos": [
-        "Poyotoron/Asset-Cleaner",
-        "Poyotoron/Ref-Fixer",
-        "Poyotoron/Avatar-Toolbox",
-        "Poyotoron/EXQv",
-        "Poyotoron/Face-Util",
         "Poyotoron/Editor-Toolbox"
     ],
     "packages": [

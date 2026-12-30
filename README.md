@@ -40,11 +40,6 @@ vrc-get install <package-id>
 
 | パッケージ | ID | 説明 |
 | --- | --- | --- |
-| [Poyo's Asset Cleaner](https://github.com/Poyotoron/Asset-Cleaner) | `net.maaaaa.asset-cleaner` | どのアバターからも使われていないアセットを見つけ、プロジェクトの外へ退避します。退避したものは元に戻せます。 |
-| [Poyo's Reference Fixer](https://github.com/Poyotoron/Ref-Fixer) | `net.maaaaa.ref-fixer` | Prefab の壊れた参照（Missing）を調べ、参照先の候補を探して直します。 |
-| [Poyo's Avatar Toolbox](https://github.com/Poyotoron/Avatar-Toolbox) | `net.maaaaa.avatar-toolbox` | アバター改変を手伝う小さなツールの詰め合わせです。使うツールだけを有効にできます。 |
-| [EXQv](https://github.com/Poyotoron/EXQv) | `net.maaaaa.exqv` | QvPen で描いた線を、アバターの体に追従させたり（BodyQv）、手で持てるようにしたり（GrabQv）するワールド用の拡張です。 |
-| [Poyo's Face Util](https://github.com/Poyotoron/Face-Util) | `net.maaaaa.face-util` | アバターの表情（ブレンドシェイプ）を、PC のスライダーから OSC で動かします。 |
 | [Poyo's Editor Toolbox](https://github.com/Poyotoron/Editor-Toolbox) | `net.maaaaa.editor-toolbox` | Unity エディタの使い勝手を整える小さな機能の詰め合わせです。機能ごとに ON / OFF できます。 |
 
 > パッケージを追加したら、この表を更新してください。

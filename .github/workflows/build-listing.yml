@@ -61,7 +61,7 @@ jobs:
         shell: bash
         env:
           # Website/index.html の renamed 配列と同じ内容に保つ。
-          RENAMED_PACKAGE_IDS: '["net.maaaaa.asset-keshichaumon-nator", "net.maaaaa.asset-sanshounaosu-nator", "net.maaaaa.candy-box", "net.maaaaa.kaotsuki", "net.maaaaa.marshmallow-jar"]'
+          RENAMED_PACKAGE_IDS: '["net.maaaaa.marshmallow-jar"]'
         run: |
           set -euo pipefail
           temp_file="$(mktemp)"
